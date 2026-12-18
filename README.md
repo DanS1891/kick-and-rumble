@@ -4,7 +4,7 @@
 
 The low end of a schranz track in one Ableton instrument, made from your own samples.
 
-**[Download for Windows or Mac](../../releases/latest)**
+**[Download for Windows or Mac](../../releases/latest)** · [Patch notes](CHANGELOG.md)
 
 ![The Kick and Rumble window](docs/preview.png)
 

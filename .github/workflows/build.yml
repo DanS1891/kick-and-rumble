@@ -33,6 +33,7 @@ jobs:
     needs: windows
     runs-on: windows-2022
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: windows }
       - name: Check the plugin loads on real Windows
@@ -49,7 +50,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Kick and Rumble $GITHUB_REF_NAME" --notes "Download the zip for your computer. The README inside has the install steps. This is an early version. The Mac version hasn't been tried in Ableton on a Mac yet. If the Mac zip isn't listed, it is still being built." || sleep 10
+          # the notes for this version come from CHANGELOG.md
+          awk -v t="$GITHUB_REF_NAME" '/^## /{p=(index($0" ", "## " t " ")==1); next} p' CHANGELOG.md > notes.md
+          printf '
+Download the zip for your computer. The README inside has the install steps. The Mac version has not been tried in Ableton on a Mac yet. If a zip is missing, it is still being built.
+' >> notes.md
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Kick and Rumble $GITHUB_REF_NAME" --notes-file notes.md || sleep 10
+          gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --notes-file notes.md
           gh release upload "$GITHUB_REF_NAME" Kick-and-Rumble-Windows.zip -R "$GITHUB_REPOSITORY" --clobber
 
   mac:
@@ -95,5 +102,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Kick and Rumble $GITHUB_REF_NAME" --notes "Download the zip for your computer. The README inside has the install steps. This is an early version. The Mac version hasn't been tried in Ableton on a Mac yet. If the Mac zip isn't listed, it is still being built." || sleep 10
+          # the notes for this version come from CHANGELOG.md
+          awk -v t="$GITHUB_REF_NAME" '/^## /{p=(index($0" ", "## " t " ")==1); next} p' CHANGELOG.md > notes.md
+          printf '
+Download the zip for your computer. The README inside has the install steps. The Mac version has not been tried in Ableton on a Mac yet. If a zip is missing, it is still being built.
+' >> notes.md
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Kick and Rumble $GITHUB_REF_NAME" --notes-file notes.md || sleep 10
+          gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --notes-file notes.md
           gh release upload "$GITHUB_REF_NAME" Kick-and-Rumble-Mac.zip -R "$GITHUB_REPOSITORY" --clobber
