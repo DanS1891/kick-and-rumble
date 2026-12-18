@@ -24,6 +24,9 @@ struct Settings
 {
     float level[numSlots] { .8f, .6f, .6f }, tune[numSlots] {}, length[numSlots] { 1, 1, .7f };
     float tone = .5f, duck = .8f, drive = .2f, grit = .35f, output = .8f;
+    float start = 0;               // how long after the kick the rumble begins, in sixteenths
+    float fadeIn = 0, recover = .5f, comp = 0, compSpeed = .5f, lfoDepth = 0;
+    int lfoRate = 1, lfoShape = 0, lfoTarget = 0;
     int key = 0;                   // 0 = off, 1..12 = C..B
     bool rumbleEachBar = false, split = false, rumbleIsFromKick = true;
 };
@@ -42,15 +45,18 @@ public:
     void render (juce::AudioBuffer<float>& kick, juce::AudioBuffer<float>& rumble, int start, int num, const Settings&);
     void finish (juce::AudioBuffer<float>& bus, int which, int num, const Settings&);   // drive
     bool active() const;
+    void setBeat (double b) { beat = b; }     // keeps the LFO locked to the song
+    static float lfo (int shape, double phase);   // 0..1
+    static const double lfoBeats[6];
 
 private:
     struct Voice
     {
-        Sample::Ptr sample; double pos = 0, inc = 1; float vel = 1, fade = 1, fadeStep = 0; double age = 0; bool loop = false;
+        Sample::Ptr sample; double pos = 0, inc = 1; float vel = 1, fade = 1, fadeStep = 0; double age = 0; bool loop = false; float gate = 0;
     };
     Voice voices[numSlots][2];
-    double sr = 44100, duckTime = .13, sinceKick = 10;
-    float lvl[numSlots] {}, duckNow = 1, gritEnv[2][2] {}, gritHp[2][2] {}, gritLp[2][2] {}, gainNow[2] { 1, 1 };
+    double sr = 44100, duckTime = .13, sinceKick = 10, beat = 0, tempo = 150;
+    float lvl[numSlots] {}, duckNow = 1, compEnv = 0, lfoNow = 1, gritEnv[2][2] {}, gritHp[2][2] {}, gritLp[2][2] {}, gainNow[2] { 1, 1 };
     juce::dsp::StateVariableTPTFilter<float> tone, lowCut;
     std::unique_ptr<juce::dsp::Oversampling<float>> over[2];
 };

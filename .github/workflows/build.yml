@@ -75,7 +75,6 @@ jobs:
           codesign --force --deep --sign - "dist/Kick and Rumble.vst3"
           codesign --force --deep --sign - "dist/Kick and Rumble.component"
           lipo -info "dist/Kick and Rumble.component/Contents/MacOS/Kick and Rumble"
-          cp -R dist/
           cp Fonts/OFL.txt 'dist/Font licence.txt'
           cp packaging/README-Mac.txt dist/README.txt
           ditto -c -k --sequesterRsrc dist Kick-and-Rumble-Mac.zip

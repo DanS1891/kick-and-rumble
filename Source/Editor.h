@@ -21,7 +21,7 @@ struct Look : juce::LookAndFeel_V4
 // A button drawn as a small picture: dice, padlock, cross
 struct Icon : juce::Button
 {
-    enum Kind { dice, lock, cross, again } kind;
+    enum Kind { dice, lock, cross, reset } kind;
     juce::Colour tint { ui::dim };
     Icon (Kind, const juce::String& tip);
     void paintButton (juce::Graphics&, bool over, bool down) override;
@@ -32,7 +32,8 @@ struct Row : juce::Component     // name, number, dice, track
     Row (Processor&, int param, juce::Colour);
     void paint (juce::Graphics&) override;
     void resized() override;
-    Processor& p; int param; juce::Slider slider; Icon die { Icon::dice, "Pick a random value" };
+    juce::String label() const;
+    Processor& p; int param; juce::Slider slider; Icon die { Icon::dice, "Pick a random value" }, back { Icon::reset, "Put this back to normal" };
     juce::AudioProcessorValueTreeState::SliderAttachment link;
 };
 
@@ -45,9 +46,18 @@ struct SlotCard : juce::Component
     void mouseDown (const juce::MouseEvent&) override;
     void refresh();
     Editor& ed; int slot; bool dragOver = false;
-    Icon die, lock, cross; juce::OwnedArray<Row> rows; juce::TextButton make { "Make from kick" };
+    Icon die, lock, cross, back; juce::OwnedArray<Row> rows; juce::TextButton make { "Make from kick" };
     juce::ComboBox restart; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> link;
     juce::Path wave; juce::Rectangle<int> waveBox;
+};
+
+// The four groups that shape when and how the rumble plays
+struct Shaper : juce::Component
+{
+    explicit Shaper (Editor&); void paint (juce::Graphics&) override; void resized() override;
+    void resetGroup (int);
+    struct Group { const char* title; juce::OwnedArray<Row> rows; std::unique_ptr<Icon> back; juce::Rectangle<int> box; };
+    Editor& ed; Group groups[4]; juce::ComboBox pick[3]; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> links[3];
 };
 
 struct Beat : juce::Component     // one beat: the kick with the rumble ducking around it
@@ -112,11 +122,11 @@ public:
     void chooseFolder();
     static juce::Colour colour (int slot);
 
-    static constexpr int W = 1040, H = 660;
+    static constexpr int W = 1040, H = 736;
     Processor& p; juce::SharedResourcePointer<Library> library; juce::Random rnd; int chosen = kickSlot;
     bool locked[numSlots] {};
     struct Canvas : juce::Component { Editor& e; explicit Canvas (Editor& x) : e (x) {} void paint (juce::Graphics&) override; } canvas { *this };
-    juce::OwnedArray<SlotCard> cards; Browser browser; Beat beat; DragClip clip;
+    juce::OwnedArray<SlotCard> cards; Browser browser; Shaper shaper; Beat beat; DragClip clip;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;

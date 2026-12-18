@@ -3,9 +3,10 @@
 #include "Engine.h"
 
 struct ParamInfo { const char* id; const char* name; float def, lo, hi; };   // lo..hi = what the dice may pick
-constexpr int numParams = 14;
+extern const char* const choiceIds[4];
+constexpr int numParams = 20;
 extern const ParamInfo paramInfo[numParams];
-enum P { kLevel, kTune, kLen, lLevel, lTune, lLen, rLevel, rTune, rLen, rTone, rDuck, pGrit, pDrive, pOut };
+enum P { kLevel, kTune, kLen, lLevel, lTune, lLen, rLevel, rTune, rLen, rTone, rDuck, pGrit, pDrive, pOut, rStart, rFade, rRecover, rComp, rSpeed, rLfo };
 struct Hit { double beat; float vel; };
 extern const char* const patternNames[4];
 const std::vector<Hit>& pattern (int);
@@ -45,6 +46,8 @@ public:
     void set (int p, float v);
     void preview (const juce::File&);
     void randomise (int p, juce::Random&);
+    void reset (int p) { set (p, paramInfo[p].def); }
+    void setChoice (int c, int index); int choiceValue (int c) const { return (int) choices[c]->load(); }   // 0 each bar, 1 rate, 2 shape, 3 target
     void remember();                                  // for undo
     bool canUndo() const { return ! history.empty(); }
     void undo();
@@ -56,7 +59,7 @@ public:
     std::atomic<int> hits { 0 }, patternIndex { 1 };
 
 private:
-    struct Snapshot { Sample::Ptr s[numSlots]; float v[numParams]; bool fromKick; int seed; };
+    struct Snapshot { Sample::Ptr s[numSlots]; float v[numParams]; bool fromKick; int seed; int c[4]; };
     void put (int slot, Sample::Ptr);
     void publish();
     void collect();
@@ -75,5 +78,5 @@ private:
     Engine engine;
     juce::AudioBuffer<float> kickBus, rumbleBus;
     double sr = 44100, auditionBeat = 0, lastBar = -1e9;
-    std::atomic<float>* raw[numParams] {}; std::atomic<float>*key = nullptr, *eachBar = nullptr, *split = nullptr;
+    std::atomic<float>* raw[numParams] {}; std::atomic<float>*key = nullptr, *eachBar = nullptr, *split = nullptr, *choices[4] {};
 };

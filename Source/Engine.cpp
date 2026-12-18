@@ -165,20 +165,20 @@ void Engine::prepare (double rate, int block)
 void Engine::reset()
 {
     for (auto& s : voices) for (auto& v : s) v.sample = nullptr;
-    sinceKick = 10; duckNow = 1; tone.reset(); lowCut.reset();
+    sinceKick = 10; duckNow = lfoNow = 1; compEnv = 0; tone.reset(); lowCut.reset();
     for (auto& o : over) if (o) o->reset();
 }
 bool Engine::active() const { for (auto& s : voices) for (auto& v : s) if (v.sample != nullptr) return true; return false; }
 
 void Engine::start (const Sample::Ptr (&s)[numSlots], const Settings& p, float vel, double bpm, bool newBar)
 {
-    sinceKick = 0; duckTime = .33 * 60.0 / jlimit (40.0, 300.0, bpm);
+    sinceKick = 0; tempo = jlimit (40.0, 300.0, bpm); duckTime = .06 * std::pow (30.0, p.recover) * 60.0 / tempo;
     for (int i = 0; i < numSlots; ++i)
     {
         auto& cur = voices[i][0];
         if (i == rumbleSlot && p.rumbleEachBar && ! p.rumbleIsFromKick && ! newBar && cur.sample != nullptr && cur.sample == s[i])
         { cur.age = 0; cur.vel = vel; continue; }      // a loop keeps rolling between kicks
-        voices[i][1] = cur; voices[i][1].fadeStep = (float) (-1.0 / (sr * .004));
+        voices[i][1] = cur; voices[i][1].fadeStep = (float) (-1.0 / (sr * (i == rumbleSlot ? .012 : .004)));
         cur = {};
         if (s[i] == nullptr) continue;
         float semis = p.tune[i];
@@ -188,7 +188,6 @@ void Engine::start (const Sample::Ptr (&s)[numSlots], const Settings& p, float v
                                                                   : semitonesToKey (s[i]->noteHz, p.key);
         cur.sample = s[i]; cur.vel = vel; cur.inc = s[i]->rate / sr * std::pow (2.0, semis / 12.0);
         cur.loop = i == rumbleSlot && p.rumbleEachBar && ! p.rumbleIsFromKick;
-        if (i == rumbleSlot) { cur.fade = 0; cur.fadeStep = (float) (1.0 / (sr * .004)); }
     }
 }
 
@@ -196,6 +195,19 @@ static inline float at (const float* d, int n, int i, bool loop)
 {
     if (i < 0) return 0; if (i >= n) return loop ? d[i % n] : 0.f; return d[i];
 }
+const double Engine::lfoBeats[6] { 1, .5, 1 / 3., .25, 1 / 6., .125 };
+float Engine::lfo (int shape, double phase)
+{
+    const float x = (float) (phase - std::floor (phase));
+    switch (shape)
+    {
+        case 1:  return x;                       // rises through each cycle: pumps like a sidechain
+        case 2:  return 1 - x;                   // falls
+        case 3:  return x < .5f ? 1.f : 0.f;     // chops
+        default: return .5f - .5f * std::cos (MathConstants<float>::twoPi * x);
+    }
+}
+
 void Engine::render (AudioBuffer<float>& kick, AudioBuffer<float>& rumble, int start, int num, const Settings& p)
 {
     const float k = (float) (1 - std::exp (-1.0 / (sr * .005))), kd = (float) (1 - std::exp (-1.0 / (sr * .0008)));
@@ -206,8 +218,13 @@ void Engine::render (AudioBuffer<float>& kick, AudioBuffer<float>& rumble, int s
         hold[i] = .02 * std::pow (60.0, p.length[i]); fall[i] = .015 + hold[i] * .3;
         if (p.length[i] > .995f) hold[i] = 1e9;
     }
-    tone.setCutoffFrequency (jmin ((float) sr * .45f, 60.f * std::pow (150.f, p.tone)));
-    const bool open = p.tone > .995f;
+    const float cut = 60.f * std::pow (150.f, p.tone);
+    const bool sweep = p.lfoDepth > 0 && p.lfoTarget == 1, pump = p.lfoDepth > 0 && p.lfoTarget == 0, open = p.tone > .995f && ! sweep;
+    if (! sweep) tone.setCutoffFrequency (jmin ((float) sr * .45f, cut));
+    const double wait = p.start * 15 / tempo, attack = .002 * std::pow (200.0, p.fadeIn), cycle = lfoBeats[jlimit (0, 5, p.lfoRate)], step = tempo / 60 / sr;
+    // compressor: 3 ms in, then lets go at the chosen speed
+    const float thr = Decibels::decibelsToGain (-30 * p.comp), slope = 1 - 1 / (1 + 5 * p.comp), makeup = std::pow (1 / thr, slope * .55f);
+    const float cUp = (float) (1 - std::exp (-1 / (sr * .003))), cDown = (float) (1 - std::exp (-1 / (sr * .4 * std::pow (.05, p.compSpeed))));
     for (int n = start; n < start + num; ++n)
     {
         float L = 0, R = 0, rum = 0;
@@ -217,10 +234,17 @@ void Engine::render (AudioBuffer<float>& kick, AudioBuffer<float>& rumble, int s
             for (auto& v : voices[i])
             {
                 if (v.sample == nullptr) continue;
+                double age = v.age;
+                if (i == rumbleSlot)
+                {
+                    age -= wait;
+                    v.gate += kd * ((age < 0 ? 0.f : (float) jmin (1.0, age / attack)) - v.gate);
+                    if (age < 0 && ! v.loop) { v.age += 1 / sr; v.fade = jlimit (0.f, 1.f, v.fade + v.fadeStep); if (v.fadeStep < 0 && v.fade <= 0) v.sample = nullptr; continue; }
+                }
                 auto& a = v.sample->audio; const int len = a.getNumSamples();
                 const int ip = (int) v.pos; const float f = (float) (v.pos - ip);
-                float g = v.vel * v.fade * lvl[i];
-                if (v.age > hold[i]) g *= (float) std::exp (-(v.age - hold[i]) / fall[i]);
+                float g = v.vel * v.fade * lvl[i] * (i == rumbleSlot ? v.gate : 1.f);
+                if (age > hold[i]) g *= (float) std::exp (-(age - hold[i]) / fall[i]);
                 float o[2] {};
                 for (int c = 0; c < a.getNumChannels(); ++c)
                 {
@@ -233,14 +257,23 @@ void Engine::render (AudioBuffer<float>& kick, AudioBuffer<float>& rumble, int s
                 if (i == rumbleSlot) rum += .5f * (o[0] + o[1]); else { L += o[0]; R += o[1]; }
                 v.pos += v.inc; v.age += 1 / sr; v.fade = jlimit (0.f, 1.f, v.fade + v.fadeStep);
                 if (v.loop && v.pos >= len) v.pos -= len;
-                if (v.pos >= len || (v.fadeStep < 0 && v.fade <= 0) || v.age > hold[i] + fall[i] * 12) v.sample = nullptr;
+                if (v.pos >= len || (v.fadeStep < 0 && v.fade <= 0) || age > hold[i] + fall[i] * 12) v.sample = nullptr;
             }
         }
         const double q = sinceKick / duckTime; sinceKick += 1 / sr;
         const float dt = q < 3 ? 1.f - p.duck * (float) std::exp (-q * q * q) : 1.f;
         duckNow += kd * (dt - duckNow);
+        const float w = p.lfoDepth > 0 ? lfo (p.lfoShape, beat / cycle) : 1.f; beat += step;
+        if (sweep && (n & 15) == 0) tone.setCutoffFrequency (jlimit (40.f, (float) sr * .45f, cut * std::pow (2.f, p.lfoDepth * (w * 2 - 1) * 2.5f)));
+        lfoNow += kd * ((pump ? 1 - p.lfoDepth * (1 - w) : 1.f) - lfoNow);
         float t = tone.processSample (0, rum); if (open) t = rum;
-        rum = lowCut.processSample (0, t) * duckNow;
+        rum = lowCut.processSample (0, t);
+        if (p.comp > 0)
+        {
+            const float x = std::abs (rum); compEnv += (x > compEnv ? cUp : cDown) * (x - compEnv);
+            rum *= makeup * (compEnv > thr ? std::pow (compEnv / thr, -slope) : 1.f);
+        }
+        rum *= duckNow * lfoNow;
         kick.addSample (0, n, L); kick.addSample (1, n, R);
         auto& to = p.split ? rumble : kick;
         to.addSample (0, n, rum); to.addSample (1, n, rum);

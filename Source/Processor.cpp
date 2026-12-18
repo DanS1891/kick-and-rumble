@@ -8,7 +8,10 @@ const ParamInfo paramInfo[numParams] {
     { "lLevel", "Layer level", 55, 35, 72 },  { "lTune", "Layer tune", 0, -7, 7 },     { "lLen", "Layer length", 60, 15, 80 },
     { "rLevel", "Rumble level", 62, 50, 76 }, { "rTune", "Rumble tune", 0, 0, 0 },     { "rLen", "Rumble length", 75, 55, 100 },
     { "rTone", "Rumble tone", 28, 12, 48 },   { "rDuck", "Rumble duck", 90, 78, 100 },
-    { "grit", "Grit", 35, 15, 80 }, { "drive", "Drive", 35, 20, 70 }, { "out", "Output", 80, 80, 80 } };
+    { "grit", "Grit", 35, 15, 80 }, { "drive", "Drive", 35, 20, 70 }, { "out", "Output", 80, 80, 80 },
+    { "rStart", "Rumble start", 0, 0, 2 }, { "rFade", "Rumble fade in", 0, 0, 45 }, { "rRecover", "Rumble recover", 50, 30, 70 },
+    { "rComp", "Rumble compressor", 0, 15, 65 }, { "rSpeed", "Rumble compressor speed", 50, 25, 80 }, { "rLfo", "Rumble LFO", 0, 20, 80 } };
+const char* const choiceIds[4] { "eachBar", "lfoRate", "lfoShape", "lfoTarget" };
 
 const char* const patternNames[4] { "Straight", "Rolling", "Triplet", "Broken" };
 const std::vector<Hit>& pattern (int i)
@@ -28,9 +31,12 @@ static AudioProcessorValueTreeState::ParameterLayout layout()
     AudioProcessorValueTreeState::ParameterLayout l;
     for (int i = 0; i < numParams; ++i)
         l.add (std::make_unique<AudioParameterFloat> (ParameterID (paramInfo[i].id, 1), paramInfo[i].name,
-               isTune (i) ? NormalisableRange<float> (-12, 12, .1f) : NormalisableRange<float> (0, 100, 1), paramInfo[i].def));
+               isTune (i) ? NormalisableRange<float> (-12, 12, .1f) : i == rStart ? NormalisableRange<float> (0, 4, .05f) : NormalisableRange<float> (0, 100, 1), paramInfo[i].def));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID ("key", 1), "Track key", StringArray { "Off","C","C#","D","D#","E","F","F#","G","G#","A","A#","B" }, 0));
     l.add (std::make_unique<AudioParameterBool> (ParameterID ("eachBar", 1), "Rumble restarts each bar", false));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID ("lfoRate", 1), "Rumble LFO rate", StringArray { "1/4","1/8","1/8T","1/16","1/16T","1/32" }, 1));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID ("lfoShape", 1), "Rumble LFO shape", StringArray { "Smooth","Rise","Fall","Chop" }, 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID ("lfoTarget", 1), "Rumble LFO moves", StringArray { "Volume","Tone" }, 0));
     l.add (std::make_unique<AudioParameterBool> (ParameterID ("split", 1), "Rumble on its own output", false));
     return l;
 }
@@ -40,6 +46,7 @@ Processor::Processor()
       params (*this, nullptr, "KickAndRumble", layout())
 {
     for (int i = 0; i < numParams; ++i) raw[i] = params.getRawParameterValue (paramInfo[i].id);
+    for (int i = 0; i < 4; ++i) choices[i] = params.getRawParameterValue (choiceIds[i]);
     key = params.getRawParameterValue ("key"); eachBar = params.getRawParameterValue ("eachBar"); split = params.getRawParameterValue ("split");
 }
 Processor::~Processor() { engine.reset(); }
@@ -56,6 +63,8 @@ Settings Processor::settings() const
     Settings s;
     for (int i = 0; i < numSlots; ++i) { s.level[i] = value (i * 3) / 100; s.tune[i] = value (i * 3 + 1); s.length[i] = value (i * 3 + 2) / 100; }
     s.tone = value (rTone) / 100; s.duck = value (rDuck) / 100; s.drive = value (pDrive) / 100; s.grit = value (pGrit) / 100; s.output = value (pOut) / 100;
+    s.start = value (rStart); s.fadeIn = value (rFade) / 100; s.recover = value (rRecover) / 100; s.comp = value (rComp) / 100; s.compSpeed = value (rSpeed) / 100; s.lfoDepth = value (rLfo) / 100;
+    s.lfoRate = choiceValue (1); s.lfoShape = choiceValue (2); s.lfoTarget = choiceValue (3);
     s.key = (int) key->load(); s.rumbleEachBar = eachBar->load() > .5f; s.split = split->load() > .5f; s.rumbleIsFromKick = fromKick;
     return s;
 }
@@ -104,6 +113,7 @@ void Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         const bool newBar = ! rolling || std::abs (bar - lastBar) > .01; lastBar = bar;
         engine.start (playing, s, vel, tempo, newBar); ++hits;
     };
+    if (rolling) engine.setBeat (ppq); else if (audition) engine.setBeat (auditionBeat);
     int done = 0;
     auto upTo = [&] (int at) { if (at > done) { if (engine.active()) engine.render (kickBus, rumbleBus, done, at - done, s); done = at; } };
     for (const auto m : midi)
@@ -189,10 +199,16 @@ void Processor::set (int p, float v)
     auto* a = params.getParameter (paramInfo[p].id);
     a->beginChangeGesture(); a->setValueNotifyingHost (a->convertTo0to1 (v)); a->endChangeGesture();
 }
+void Processor::setChoice (int c, int index)
+{
+    auto* a = params.getParameter (choiceIds[c]); if (choiceValue (c) == index) return;
+    a->beginChangeGesture(); a->setValueNotifyingHost (a->convertTo0to1 ((float) index)); a->endChangeGesture();
+}
 void Processor::randomise (int p, Random& r)
 {
     auto& i = paramInfo[p]; static const float steps[] { -5, 0, 7 };
-    if (p == rTune) set (p, steps[r.nextInt (3)]);
+    if (p == rStart) set (p, (float) r.nextInt (3));          // on the kick, or one or two sixteenths after it
+    else if (p == rTune) set (p, steps[r.nextInt (3)]);
     else if (i.hi > i.lo) { const float v = i.lo + r.nextFloat() * (i.hi - i.lo); set (p, isTune (p) ? std::round (v) : v); }
 }
 
@@ -200,6 +216,7 @@ Processor::Snapshot Processor::snapshot() const
 {
     Snapshot h; for (int i = 0; i < numSlots; ++i) h.s[i] = slots[i];
     for (int i = 0; i < numParams; ++i) h.v[i] = value (i);
+    for (int i = 0; i < 4; ++i) h.c[i] = choiceValue (i);
     h.fromKick = fromKick; h.seed = seed; return h;
 }
 void Processor::remember()
@@ -214,6 +231,7 @@ void Processor::undo()
     for (int i = 0; i < numSlots; ++i) { slots[i] = h.s[i]; if (h.s[i] != nullptr) lost[i].clear(); }
     fromKick = h.fromKick; seed = h.seed;
     for (int i = 0; i < numParams; ++i) if (std::abs (value (i) - h.v[i]) > .001f) set (i, h.v[i]);
+    for (int i = 0; i < 4; ++i) setChoice (i, h.c[i]);
     publish();
 }
 
