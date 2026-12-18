@@ -1,0 +1,100 @@
+name: Build Kick and Rumble
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build g++-mingw-w64-x86-64-posix libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libxext-dev libgl-dev
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$PWD/mingw.cmake"
+          cmake --build build --target KickAndRumble_VST3
+      - name: Package
+        run: |
+          mkdir dist
+          cp -r "build/KickAndRumble_artefacts/Release/VST3/Kick and Rumble.vst3/Contents/x86_64-win/Kick and Rumble.vst3" dist/
+          cp Fonts/OFL.txt 'dist/Font licence.txt'
+          cp packaging/README-Windows.txt dist/README.txt
+          cd dist && zip -qr ../Kick-and-Rumble-Windows.zip .
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: Kick-and-Rumble-Windows.zip }
+
+  check-windows:
+    needs: windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: windows }
+      - name: Check the plugin loads on real Windows
+        shell: pwsh
+        run: |
+          Expand-Archive Kick-and-Rumble-Windows.zip w
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.3/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip pv
+          $p = Start-Process pv/pluginval.exe -ArgumentList '--strictness-level 8 --validate "w/Kick and Rumble.vst3"' -Wait -PassThru -NoNewWindow
+          exit $p.ExitCode
+      - name: Publish the download
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Kick and Rumble $GITHUB_REF_NAME" --notes "Download the zip for your computer. The README inside has the install steps. This is an early version. The Mac version hasn't been tried in Ableton on a Mac yet. If the Mac zip isn't listed, it is still being built." || sleep 10
+          gh release upload "$GITHUB_REF_NAME" Kick-and-Rumble-Windows.zip -R "$GITHUB_REPOSITORY" --clobber
+
+  mac:
+    # Two kinds of Mac, as GitHub sometimes has none of one kind free. Both make the same file.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (Apple Silicon and Intel)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build --target KickAndRumble_VST3 KickAndRumble_AU --parallel 4
+      - name: Sign and package
+        run: |
+          ART=build/KickAndRumble_artefacts/Release
+          mkdir dist
+          ditto "$ART/VST3/Kick and Rumble.vst3" "dist/Kick and Rumble.vst3"
+          ditto "$ART/AU/Kick and Rumble.component" "dist/Kick and Rumble.component"
+          codesign --force --deep --sign - "dist/Kick and Rumble.vst3"
+          codesign --force --deep --sign - "dist/Kick and Rumble.component"
+          lipo -info "dist/Kick and Rumble.component/Contents/MacOS/Kick and Rumble"
+          cp -R dist/
+          cp Fonts/OFL.txt 'dist/Font licence.txt'
+          cp packaging/README-Mac.txt dist/README.txt
+          ditto -c -k --sequesterRsrc dist Kick-and-Rumble-Mac.zip
+      - name: Check both plugins load
+        run: |
+          curl -sSLo pv.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.3/pluginval_macOS.zip
+          unzip -q pv.zip
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          ditto "dist/Kick and Rumble.component" ~/Library/Audio/Plug-Ins/Components/"Kick and Rumble.component"
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate "$PWD/dist/Kick and Rumble.vst3"
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Kkrm Dshw
+      - uses: actions/upload-artifact@v4
+        with: { name: "mac-${{ matrix.runner }}", path: Kick-and-Rumble-Mac.zip }
+      - name: Publish the download
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Kick and Rumble $GITHUB_REF_NAME" --notes "Download the zip for your computer. The README inside has the install steps. This is an early version. The Mac version hasn't been tried in Ableton on a Mac yet. If the Mac zip isn't listed, it is still being built." || sleep 10
+          gh release upload "$GITHUB_REF_NAME" Kick-and-Rumble-Mac.zip -R "$GITHUB_REPOSITORY" --clobber

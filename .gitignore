@@ -1,0 +1,8 @@
+build/
+*.log
+.DS_Store
+*.wav
+*.aif
+*.aiff
+*.flac
+*.mp3
