@@ -1,4 +1,4 @@
-KICK AND RUMBLE v0.2 (Windows)
+KICK AND RUMBLE v0.3 (Windows)
 
 INSTALL
 1. Close Ableton.
@@ -7,25 +7,37 @@ INSTALL
 4. Find it under Plug-Ins > VST3 > Dan Shaw and drag it onto an empty MIDI track.
 
 USE
-1. Add folder: choose where your samples are. They are sorted into kicks, layers and rumbles by file and folder name.
+1. Add folder: choose where your samples are. They are sorted into kicks, layers and rumbles by name.
 2. Click a sample to hear it, then press Use. Or drop a file straight onto a slot.
-3. Set the key of your track (top right).
+3. Set the key of your track, or press Find key and give it your melody.
 4. Press Play to hear the pattern. Drag "Drag to track" onto the MIDI track to get the clip.
-5. Use the dice. Padlocks protect a slot from Randomise all. Undo goes back.
+5. Use the dice. Padlocks protect a slot from Randomise all. Each slot has its own undo.
 
-RUMBLE
-"From kick" builds a rumble out of your kick. "New one" makes a different version.
-For a rumble loop of your own, change "Each kick" to "Each bar".
+ODD SAMPLES GETTING IN
+Press Filters and change the words. "Never these" always wins.
+Right click a sample to never have it picked again.
+
+LAYERS
+Press + for up to three layers. Press the cross on an empty extra layer to remove it.
+
+LOOPS
+Loops are warped to Ableton's tempo and locked to the bar, with their pitch kept.
+If one plays at half or double speed, click its slot and change Length.
+
+EQ
+Click a slot to see its EQ. Drag the dots. Double click a dot to put it back.
 
 SHAPING THE RUMBLE
-Rumble timing: when it starts after the kick, in sixteenths, and how softly.
+Rumble timing: when it starts after the kick, in sixteenths, how softly, and how bright it is.
 Sidechain: how far it drops under the kick (Duck) and how long it takes to come back (Recover).
 Compressor: evens it out so it stays loud between kicks.
 LFO: moves its volume or tone in time with the track. T means triplet.
-The curved arrows put a slider, a slot or a section back to normal.
+
+MONO
+Each slot has a Mono button. Mono below keeps everything under that frequency in the middle.
 
 RUMBLE ON ITS OWN CHANNEL
-Tick "Rumble on own output". Add an audio track and set Audio From to this track, then choose the Rumble output. Set Monitor to In.
+Press "Rumble out". Add an audio track and set Audio From to this track, then choose the Rumble output. Set Monitor to In.
 
 Samples up to 4 MB are saved inside your Ableton set. Bigger ones are loaded from where they were.
 The font is Geist, used under the SIL Open Font License.

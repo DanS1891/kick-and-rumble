@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(KickAndRumble VERSION 0.2.0)
+project(KickAndRumble VERSION 0.3.0)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()

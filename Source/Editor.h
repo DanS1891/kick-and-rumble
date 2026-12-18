@@ -18,21 +18,21 @@ struct Look : juce::LookAndFeel_V4
     void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int, int, int, int, bool, int, int, bool, bool) override;
 };
 
-// A button drawn as a small picture: dice, padlock, cross
+// A button drawn as a small picture
 struct Icon : juce::Button
 {
-    enum Kind { dice, lock, cross, reset } kind;
+    enum Kind { dice, lock, cross, reset, undo } kind;
     juce::Colour tint { ui::dim };
     Icon (Kind, const juce::String& tip);
     void paintButton (juce::Graphics&, bool over, bool down) override;
 };
 
-struct Row : juce::Component     // name, number, dice, track
+struct Row : juce::Component     // name, number, reset, dice, track
 {
     Row (Processor&, int param, juce::Colour);
     void paint (juce::Graphics&) override;
     void resized() override;
-    juce::String label() const;
+    juce::String label() const, number() const;
     Processor& p; int param; juce::Slider slider; Icon die { Icon::dice, "Pick a random value" }, back { Icon::reset, "Put this back to normal" };
     juce::AudioProcessorValueTreeState::SliderAttachment link;
 };
@@ -46,18 +46,34 @@ struct SlotCard : juce::Component
     void mouseDown (const juce::MouseEvent&) override;
     void refresh();
     Editor& ed; int slot; bool dragOver = false;
-    Icon die, lock, cross, back; juce::OwnedArray<Row> rows; juce::TextButton make { "Make from kick" };
-    juce::ComboBox restart; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> link;
-    juce::Path wave; juce::Rectangle<int> waveBox;
+    Icon die, lock, cross, back, undo; juce::OwnedArray<Row> rows; juce::Path wave; juce::Rectangle<int> waveBox;
 };
 
-// The four groups that shape when and how the rumble plays
+// The EQ curve of the chosen slot. Drag the dots
+struct EqGraph : juce::Component, juce::SettableTooltipClient
+{
+    explicit EqGraph (Editor&);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override; void mouseDrag (const juce::MouseEvent&) override; void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); } void mouseDoubleClick (const juce::MouseEvent&) override;
+    juce::Point<float> dot (int band) const; int nearest (juce::Point<float>) const; float xOf (double hz) const, yOf (double db) const;
+    Editor& ed; int hover = -1, held = -1;
+};
+
+struct Detail : juce::Component     // EQ and playing options for the chosen slot
+{
+    explicit Detail (Editor&); void paint (juce::Graphics&) override; void resized() override; void refresh();
+    Editor& ed; EqGraph eq; Icon die, back; juce::TextButton oneShot { "One shot" }, loop { "Loop" }, mono { "Mono" }, make { "Make from kick" }; juce::ComboBox beats;
+};
+
+// The groups that shape when and how the rumble plays, with pictures that follow the controls
 struct Shaper : juce::Component
 {
     explicit Shaper (Editor&); void paint (juce::Graphics&) override; void resized() override;
-    void resetGroup (int);
-    struct Group { const char* title; juce::OwnedArray<Row> rows; std::unique_ptr<Icon> back; juce::Rectangle<int> box; };
+    void resetGroup (int); void live();
+    struct Group { const char* title; juce::OwnedArray<Row> rows; std::unique_ptr<Icon> back; juce::Rectangle<int> box, graph; };
     Editor& ed; Group groups[4]; juce::ComboBox pick[3]; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> links[3];
+    float seenAge = 99, seenComp = 0;
 };
 
 struct Beat : juce::Component     // one beat: the kick with the rumble ducking around it
@@ -79,14 +95,13 @@ struct Browser : juce::Component, juce::ListBoxModel
 {
     explicit Browser (Editor&);
     void paint (juce::Graphics&) override; void resized() override;
-    void filter (bool keepSearch = true);
+    void filter();
     int getNumRows() override { return (int) shown.size(); }
     void paintListBoxItem (int, juce::Graphics&, int, int, bool) override;
     void listBoxItemClicked (int, const juce::MouseEvent&) override;
     void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override;
-    juce::var getDragSourceDescription (const juce::SparseSet<int>&) override;
     juce::String getTooltipForRow (int) override;
-    Editor& ed; juce::TextButton folder { "Add folder" }, manage { "Folders" }, only { "" };
+    Editor& ed; juce::TextButton folder { "Add folder" }, manage { "Folders" }, only { "" }, filters { "Filters" };
     SearchBox search; juce::ListBox list { {}, this };
     std::shared_ptr<const std::vector<Library::Item>> items; std::vector<int> shown; bool all = false;
 };
@@ -105,6 +120,12 @@ struct Guide : juce::Component
     juce::TextButton ok { "Got it" }, support { "Support on Buy Me a Coffee" };
 };
 
+struct Filters : juce::Component     // words that decide what counts as a kick, a layer or a rumble
+{
+    explicit Filters (Library&); void paint (juce::Graphics&) override; void resized() override; void open();
+    Library& lib; SearchBox box[numKinds][2]; juce::TextButton ok { "Save" }, cancel { "Cancel" }, normal { "Back to normal" }, unban { "" };
+};
+
 class Editor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, public juce::DragAndDropContainer,
                private juce::ChangeListener, private juce::Timer
 {
@@ -117,23 +138,23 @@ public:
     void fileDragMove (const juce::StringArray&, int, int) override;
     void fileDragExit (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
-    void choose (int slot); void load (int slot, const juce::String& path);
-    void randomSample (int slot, bool keepHistory); void randomAll(); void say (const juce::String&);
-    void chooseFolder();
+    void choose (int slot); bool load (int slot, const juce::String& path); void say (const juce::String&);
+    void randomSample (int slot, bool keepHistory); void randomEq (int slot); void randomAll();
+    void chooseFolder(); void keyMenu(); void analyse (const juce::File&); void layoutCards();
     static juce::Colour colour (int slot);
 
-    static constexpr int W = 1040, H = 736;
+    static constexpr int W = 1240, H = 836;
     Processor& p; juce::SharedResourcePointer<Library> library; juce::Random rnd; int chosen = kickSlot;
     bool locked[numSlots] {};
     struct Canvas : juce::Component { Editor& e; explicit Canvas (Editor& x) : e (x) {} void paint (juce::Graphics&) override; } canvas { *this };
-    juce::OwnedArray<SlotCard> cards; Browser browser; Shaper shaper; Beat beat; DragClip clip;
+    juce::OwnedArray<SlotCard> cards; Browser browser; Detail detail; Shaper shaper; Beat beat; DragClip clip; Guide guide; Filters filters;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     int slotAt (int x, int y) const;
-    Look look; juce::TextButton play { "Play" }, all { "Randomise all" }, undo { "Undo" }, help { "Guide" }; juce::ComboBox key, presets, patterns;
-    juce::ToggleButton split; juce::OwnedArray<Row> master; Guide guide; juce::TooltipWindow tips { this, 500 };
+    Look look; juce::TextButton play { "Play" }, all { "Randomise all" }, undo { "Undo" }, help { "Guide" }, find { "Find key" }, add { "+" }, allMono { "Mono" }, split { "Rumble out" }; juce::ComboBox key, presets, patterns;
+    juce::OwnedArray<Row> master; juce::TooltipWindow tips { this, 500 };
     juce::AudioProcessorValueTreeState::ComboBoxAttachment keyLink; juce::AudioProcessorValueTreeState::ButtonAttachment splitLink;
-    std::unique_ptr<juce::FileChooser> chooser; juce::String message; int messageFor = 0, lastHits = 0; float level = 0; std::vector<float> seen;
+    std::unique_ptr<juce::FileChooser> chooser; juce::String message; int messageFor = 0, lastHits = 0; float level = 0; std::vector<float> seen; bool sized = false;
 };

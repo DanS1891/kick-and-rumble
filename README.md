@@ -8,11 +8,13 @@ The low end of a schranz track in one Ableton instrument, made from your own sam
 
 ![The Kick and Rumble window](docs/preview.png)
 
-- **Your samples.** Add your folders and browse them, or drop files on the Kick, Layer and Rumble slots.
-- **Rumble that stays out of the way.** Use your own, or make one from your kick. It ducks under every kick, with no sidechain to set up.
-- **Shape the rumble.** Choose when it starts, then use the built-in sidechain, compressor and tempo-locked LFO.
-- **In key.** It finds the note of your kick and rumble and tunes them to your track.
-- **Dice everywhere.** Randomise one slider, pull a random sample from your folders, or change everything. Lock what you like, and undo the rest.
+- **Your samples.** Add your folders and browse them, or drop files on a slot. Name filters keep odd ones out.
+- **Kick, rumble and up to three layers,** each with its own EQ, dice, reset, undo and lock.
+- **Loops follow your tempo.** They are warped, keep their pitch and stay locked to the bar.
+- **Rumble that stays out of the way.** Use your own, or make one from your kick. Choose when it starts, then shape it with the built-in sidechain, compressor and LFO, and see what each one does.
+- **In key.** It finds the note of your kick and rumble and tunes them to your track. Not sure of the key? Give it your melody.
+- **Solid low end.** Mono for any slot, or for everything below a frequency you choose.
+- **Dice everywhere.** Randomise one slider, pull a random sample from your folders, or change everything.
 - **Grit and Drive** for that torn schranz edge.
 - **Rolling, triplet and broken patterns** to drag onto your track as MIDI clips.
 
@@ -22,6 +24,6 @@ If it helps your tracks, you can support it at **[buymeacoffee.com/dan189](https
 
 ## Building
 
-`cmake -S . -B build && cmake --build build` downloads [JUCE](https://juce.com) and builds the plugin. Pushing a tag such as `v0.2.0` makes GitHub Actions build, check and publish both versions. Add `-DKR_TESTS=ON` for the offline tests.
+`cmake -S . -B build && cmake --build build` downloads [JUCE](https://juce.com) and builds the plugin. Pushing a tag such as `v0.3.0` makes GitHub Actions build, check and publish both versions. Add `-DKR_TESTS=ON` for the offline tests.
 
 Font: Geist (SIL Open Font License, see `Fonts/OFL.txt`).
